@@ -85,7 +85,7 @@
     .message {
       display: flex;
       flex-direction: column;
-      max-width: 80%;
+      max-width: 82%;
       animation: fadeIn 0.25s ease-in-out;
     }
 
@@ -133,11 +133,41 @@
       border: 2px solid rgba(255, 255, 255, 0.4);
     }
 
+    .message-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .message.assistant .message-footer {
+      justify-content: space-between;
+    }
+
     .message-time {
       font-size: 0.72rem;
       color: var(--text-muted);
-      margin-top: 4px;
-      align-self: flex-end;
+    }
+
+    .btn-speak {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.2s;
+    }
+
+    .btn-speak:hover {
+      background: #e9ecef;
+      color: var(--primary);
+      border-color: var(--primary);
     }
 
     /* Estado cargando */
@@ -201,15 +231,15 @@
       border-top: 1px solid var(--border);
       display: flex;
       align-items: flex-end;
-      gap: 8px;
+      gap: 6px;
     }
 
     .btn-icon {
       background: none;
       border: none;
-      padding: 10px;
+      padding: 9px;
       cursor: pointer;
-      font-size: 1.35rem;
+      font-size: 1.3rem;
       color: var(--text-muted);
       border-radius: 50%;
       display: flex;
@@ -221,6 +251,18 @@
     .btn-icon:hover {
       background: #f1f3f5;
       color: var(--primary);
+    }
+
+    .btn-icon.recording {
+      background: #ffe3e3;
+      color: #d90429;
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.12); }
+      100% { transform: scale(1); }
     }
 
     textarea {
@@ -277,15 +319,17 @@
 
     <div class="chat-messages" id="chatMessages">
       <div class="message assistant">
-        <div class="message-bubble">¡Kamisaraki! / ¡Allillanchu! 
+        <div class="message-bubble">¡Kamisaraki! / ¡Allillanchu!
 
-Soy tu asistente para el **Quechua Sureño** y el **Aimara**. Puedo responder preguntas sobre:
-• Ortografía, alfabeto y fonología oficial.
-• Gramática, sufijos y léxico pedagógico.
-• Saberes tradicionales, plantas medicinales y relatos.
+Soy tu tutor de <strong>Quechua Sureño</strong> y <strong>Aimara</strong>. Puedes conversar conmigo escribiendo o usando el <strong>micrófono 🎤</strong> para preguntar sobre:
+• Traducciones y cómo se dicen palabras o frases.
+• Ortografía, gramática y uso de sufijos.
+• Saberes tradicionales y vocabulario de tus documentos.
 
-Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** para enviar una foto y te diré cómo se llama y qué significa en ambas lenguas.</div>
-        <span class="message-time">Inicio</span>
+También puedes usar la <strong>Cámara 📷</strong> o <strong>Galería 🖼️</strong> para mostrarme un objeto y te diré cómo se llama en ambas lenguas.</div>
+        <div class="message-footer">
+          <span class="message-time">Inicio</span>
+        </div>
       </div>
 
       <div class="typing-indicator" id="typingIndicator">Consultando documentos...</div>
@@ -308,7 +352,8 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
     <div class="input-bar">
       <button class="btn-icon" title="Tomar foto con cámara" onclick="document.getElementById('cameraInput').click()">📷</button>
       <button class="btn-icon" title="Subir imagen" onclick="document.getElementById('galleryInput').click()">🖼️</button>
-      <textarea id="textoMensaje" placeholder="Escribe un mensaje o pregunta..." rows="1" onkeydown="manejarTecla(event)"></textarea>
+      <button class="btn-icon" id="btnMic" title="Hablar por micrófono" onclick="alternarDictado()">🎤</button>
+      <textarea id="textoMensaje" placeholder="Escribe o habla tu pregunta..." rows="1" onkeydown="manejarTecla(event)"></textarea>
       <button class="btn-send" id="btnEnviar" onclick="enviarMensaje()" title="Enviar">➤</button>
     </div>
   </div>
@@ -317,12 +362,79 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
     const chatMessages = document.getElementById('chatMessages');
     const textoMensaje = document.getElementById('textoMensaje');
     const btnEnviar = document.getElementById('btnEnviar');
+    const btnMic = document.getElementById('btnMic');
     const typingIndicator = document.getElementById('typingIndicator');
     const previewContainer = document.getElementById('previewContainer');
     const previewImage = document.getElementById('previewImage');
 
     let imagenActualBase64 = null;
     let historialChat = [];
+
+    // --- Configuración de Reconocimiento de Voz (Entrada) ---
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let reconocimiento = null;
+    let grabando = false;
+
+    if (SpeechRecognition) {
+      reconocimiento = new SpeechRecognition();
+      reconocimiento.lang = 'es-PE';
+      reconocimiento.continuous = false;
+      reconocimiento.interimResults = false;
+
+      reconocimiento.onstart = () => {
+        grabando = true;
+        btnMic.classList.add('recording');
+        textoMensaje.placeholder = 'Escuchando...';
+      };
+
+      reconocimiento.onresult = (event) => {
+        const transcripcion = event.results[0][0].transcript;
+        textoMensaje.value = (textoMensaje.value ? textoMensaje.value + ' ' : '') + transcripcion;
+        textoMensaje.dispatchEvent(new Event('input'));
+      };
+
+      reconocimiento.onend = () => {
+        grabando = false;
+        btnMic.classList.remove('recording');
+        textoMensaje.placeholder = 'Escribe o habla tu pregunta...';
+      };
+
+      reconocimiento.onerror = () => {
+        grabando = false;
+        btnMic.classList.remove('recording');
+        textoMensaje.placeholder = 'Escribe o habla tu pregunta...';
+      };
+    } else {
+      btnMic.style.display = 'none'; // Ocultar si el navegador no soporta voz
+    }
+
+    function alternarDictado() {
+      if (!reconocimiento) return;
+      if (grabando) {
+        reconocimiento.stop();
+      } else {
+        reconocimiento.start();
+      }
+    }
+
+    // --- Configuración de Síntesis de Voz (Salida) ---
+    function leerEnVozAlta(texto, boton) {
+      if (!('speechSynthesis' in window)) {
+        alert('Tu navegador no soporta lectura en voz alta.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const textoLimpio = texto.replace(/\*\*/g, '').replace(/[*#]/g, '');
+      const utterance = new SpeechSynthesisUtterance(textoLimpio);
+      utterance.lang = 'es-PE';
+      utterance.rate = 0.95;
+
+      boton.textContent = '⏹️ Detener';
+      utterance.onend = () => { boton.textContent = '🔊 Escuchar'; };
+      utterance.onerror = () => { boton.textContent = '🔊 Escuchar'; };
+
+      window.speechSynthesis.speak(utterance);
+    }
 
     // Ajuste automático de altura de textarea
     textoMensaje.addEventListener('input', function() {
@@ -348,7 +460,7 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
         previewContainer.style.display = 'flex';
       };
       reader.readAsDataURL(file);
-      event.target.value = ''; // Resetear input
+      event.target.value = '';
     }
 
     function cancelarImagen() {
@@ -366,20 +478,58 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
 
+    // Formateo básico de negritas (**texto**) de forma segura
+    function formatearTexto(texto) {
+      const escapado = texto
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return escapado.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    }
+
     function agregarMensaje(remitente, texto, imagenBase64 = null) {
       const div = document.createElement('div');
       div.className = `message ${remitente}`;
 
-      let contenidoHtml = '';
       if (imagenBase64) {
-        contenidoHtml += `<img src="${imagenBase64}" class="message-img" alt="Foto adjunta">`;
+        const img = document.createElement('img');
+        img.src = imagenBase64;
+        img.className = 'message-img';
+        img.alt = 'Foto adjunta';
+        div.appendChild(img);
       }
-      if (texto) {
-        contenidoHtml += `<div class="message-bubble">${texto}</div>`;
-      }
-      contenidoHtml += `<span class="message-time">${obtenerHoraActual()}</span>`;
 
-      div.innerHTML = contenidoHtml;
+      if (texto) {
+        const bubble = document.createElement('div');
+        bubble.className = 'message-bubble';
+        bubble.innerHTML = formatearTexto(texto);
+        div.appendChild(bubble);
+      }
+
+      const footer = document.createElement('div');
+      footer.className = 'message-footer';
+
+      if (remitente === 'assistant' && texto) {
+        const btnSpeak = document.createElement('button');
+        btnSpeak.className = 'btn-speak';
+        btnSpeak.textContent = '🔊 Escuchar';
+        btnSpeak.onclick = () => {
+          if (window.speechSynthesis.speaking && btnSpeak.textContent.includes('Detener')) {
+            window.speechSynthesis.cancel();
+            btnSpeak.textContent = '🔊 Escuchar';
+          } else {
+            leerEnVozAlta(texto, btnSpeak);
+          }
+        };
+        footer.appendChild(btnSpeak);
+      }
+
+      const time = document.createElement('span');
+      time.className = 'message-time';
+      time.textContent = obtenerHoraActual();
+      footer.appendChild(time);
+
+      div.appendChild(footer);
       chatMessages.insertBefore(div, typingIndicator);
       scrollAlFinal();
     }
@@ -390,16 +540,13 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
 
       if (!texto && !imagen) return;
 
-      // Desactivar controles
       textoMensaje.value = '';
       textoMensaje.style.height = '44px';
       cancelarImagen();
       btnEnviar.disabled = true;
 
-      // Renderizar mensaje del usuario
       agregarMensaje('user', texto, imagen);
 
-      // Mostrar indicador de carga
       typingIndicator.style.display = 'block';
       scrollAlFinal();
 
@@ -418,8 +565,6 @@ Además, puedes presionar el botón de **Cámara 📷** o **Galería 🖼️** p
 
         if (respuesta.ok) {
           agregarMensaje('assistant', data.respuesta);
-
-          // Actualizar historial
           historialChat.push({ role: 'user', text: texto || 'Imagen enviada para identificación' });
           historialChat.push({ role: 'model', text: data.respuesta });
         } else {
